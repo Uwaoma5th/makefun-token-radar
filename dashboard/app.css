@@ -160,3 +160,22 @@ tbody tr[data-selected="true"] { background: rgba(53, 208, 165, 0.08); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* radar-3 additions: verdict badges, the model-evidence grid, and a detail drawer
+   compact enough that the whole costed farm plan fits one screenshot. */
+.badge.farm { color: var(--accent); border-color: rgba(53, 208, 165, 0.45); }
+.badge.skip { color: var(--negative); border-color: rgba(244, 112, 97, 0.4); }
+.badge.skip::before { background: var(--negative); }
+.model-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
+.model-grid .facts { border-left: 0; padding-left: 0; }
+.model-grid h3 { margin-bottom: var(--s2); }
+.lede { padding: var(--s5) 0 var(--s4); }
+.spot { padding-bottom: var(--s4); }
+.detail { width: min(640px, 96vw); padding: var(--s4) var(--s5); }
+.detail-section { margin-top: var(--s4); padding-top: var(--s3); }
+.equation { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s5); font-size: 12.5px; }
+.steps { gap: var(--s2); font-size: 13.5px; line-height: 1.4; }
+@media (max-width: 900px) {
+  .model-grid { grid-template-columns: 1fr; }
+  .equation { grid-template-columns: 1fr; }
+}
