@@ -1,4 +1,4 @@
-// Token Radar's entrypoint (Node 22, standard library only), model radar-2.
+// Token Radar's entrypoint (Node 22, standard library only), model radar-3.
 //
 // Reads the sealed snapshot from /input/snapshot.json (or --input <file|dir>), scores every
 // rankable pre-token protocol with the model in lib/model.ts, writes the ranked board to
@@ -83,6 +83,6 @@ for (const name of shots) {
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
 process.stdout.write(
-  `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
+  `token radar: ${snapshot.protocols.length} protocols accounted for: ${board.length} ranked pre-token (${radar.accounting.watchlist_ranked} watchlist, ${radar.early_size} early), ${radar.accounting.token_on_record} token on record set aside, ${radar.accounting.total - board.length - radar.accounting.token_on_record} wrapped/staked/versioned excluded\n` +
     `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
 );
