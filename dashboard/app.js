@@ -1,9 +1,9 @@
-// Token Radar's dashboard, model radar-3. It reads window.RADAR (written beside dashboard/
+// Token Radar's dashboard, model radar-4. It reads window.RADAR (written beside dashboard/
 // by main.ts) and renders the ranked board, a filterable table, a per-protocol detail drawer,
 // the live-token view set apart, and a model view that shows the held-out evidence.
 // No network: every byte it shows is in data.js.
 //
-// What radar-3 changed, and the evidence printed on the Model tab (all of it recomputed
+// What radar-4 changed, and the evidence printed on the Model tab (all of it recomputed
 // from the snapshot inside the run, deterministic 5-fold cross-validation, fold = slug hash):
 //   - Accounting: all 758 protocols partitioned exactly — 198 ranked pre-token (40/40
 //     watchlist + 158 early), 416 with a token on record set aside (128 with a positive
@@ -16,15 +16,18 @@
 //     Every row carries the held-out interquartile band, 0.30x-4.02x its launch value —
 //     wide, because the data is wide; the board says so instead of faking precision.
 //   - Odds: Platt-calibrated logistic regression for "a token is on record" over all 758
-//     protocols. Held out: AUC 0.759, Brier 0.199 against a 0.248 base rate, calibration
-//     quintiles predicted 0.23/0.43/0.55/0.69/0.85 vs actual 0.23/0.41/0.56/0.68/0.87.
+//     protocols, widened in radar-4 with nonlinear size/age, the primary chain's shrunk
+//     token rate, indicators for the fifteen largest categories and age/size buckets.
+//     Held out: AUC 0.779 (radar-3: 0.759), Brier 0.190 against a 0.248 base rate,
+//     calibration quintiles predicted 0.20/0.41/0.57/0.71/0.86 vs actual
+//     0.22/0.35/0.59/0.74/0.85.
 //   - Rank key is expected value = launch value x launch odds, so size alone no longer
-//     wins: Sentora Curator, radar-2's #2 at $473M implied, falls to #7 (young, in a
-//     category that rarely launches). Seven ranked rows whose sibling already trades
-//     (GMX, MANTA, MEZO, SOLV, HARD, LOAN, FT) are flagged and their odds halved.
+//     wins: Steakhouse Financial leads at $32.4M expected value on 29% odds, while
+//     Polymarket International's 71% odds lift it to #3. Seven ranked rows whose sibling
+//     already trades (GMX, MANTA, MEZO, SOLV, HARD, LOAN, FT) are flagged, odds halved.
 //   - Farm plans are costed: capital, gas per transaction by chain, hours at a stated
 //     $15/hour, 2% capital-risk charge, all-in total, break-even as bps of launch value,
-//     and a FARM (54) / WATCH (112) / SKIP (32) verdict from stated thresholds.
+//     and a FARM (49) / WATCH (115) / SKIP (34) verdict from stated thresholds.
 (function () {
   'use strict';
 
@@ -332,15 +335,15 @@
       el('div', { class: 'model-grid' },
         el('div', { class: 'facts' },
           el('h3', { text: 'Value model vs radar-2 baseline (' + VAL.value_train_rows + ' live-token rows, held out)' }),
-          factRow('Log-RMSE, radar-3 size curve', VAL.value_log_rmse.toFixed(3)),
+          factRow('Log-RMSE, radar-4 size curve', VAL.value_log_rmse.toFixed(3)),
           factRow('Log-RMSE, median-multiple baseline', VAL.baseline_log_rmse.toFixed(3)),
-          factRow('Median |log error|, radar-3 / baseline', VAL.value_median_abs_log_error.toFixed(3) + ' / ' + VAL.baseline_median_abs_log_error.toFixed(3)),
-          factRow('Within 2x of actual, radar-3 / baseline', Math.round(VAL.value_within_2x * 100) + '% / ' + Math.round(VAL.baseline_within_2x * 100) + '%'),
+          factRow('Median |log error|, radar-4 / baseline', VAL.value_median_abs_log_error.toFixed(3) + ' / ' + VAL.baseline_median_abs_log_error.toFixed(3)),
+          factRow('Within 2x of actual, radar-4 / baseline', Math.round(VAL.value_within_2x * 100) + '% / ' + Math.round(VAL.baseline_within_2x * 100) + '%'),
           factRow('Held-out band on every row (IQR)', VAL.band_low_factor.toFixed(2) + 'x – ' + VAL.band_high_factor.toFixed(2) + 'x launch value'),
           factRow('Size-curve slope (1 = linear in TVL)', String(VAL.size_curve_slope))
         ),
         el('div', { class: 'facts' },
-          el('h3', { text: 'Launch-odds model (' + VAL.odds_rows + ' protocols, held out)' }),
+          el('h3', { text: 'Launch-odds model, radar-4 (' + VAL.odds_rows + ' protocols, held out)' }),
           factRow('AUC', VAL.odds_auc.toFixed(3)),
           factRow('Brier score / base-rate Brier', VAL.odds_brier.toFixed(3) + ' / ' + VAL.odds_base_brier.toFixed(3)),
           factRow('Calibration quintiles predicted→actual', calibration),

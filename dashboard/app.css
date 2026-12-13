@@ -179,3 +179,20 @@ tbody tr[data-selected="true"] { background: rgba(53, 208, 165, 0.08); }
   .model-grid { grid-template-columns: 1fr; }
   .equation { grid-template-columns: 1fr; }
 }
+
+/* radar-4 density: the board is the product, so the hero and spot cards give up height
+   and the first screenshot carries more of the top rows, not just two. */
+.shell { padding: var(--s4) var(--s5) var(--s6); }
+h1 { font-size: 25px; }
+.lede { padding: var(--s4) 0 var(--s3); gap: var(--s5); }
+.lede p { font-size: 14px; }
+.facts { gap: 5px; }
+.spot { padding-bottom: var(--s3); }
+.spot-card { padding: var(--s3); gap: 5px; }
+.spot-card .val { font-size: 20px; }
+.controls { padding: var(--s3) 0; }
+.field input, .field select { min-height: 32px; }
+table { font-size: 13.5px; }
+th, td { padding: 8px var(--s3); }
+td .sub { white-space: nowrap; }
+th, td { padding: 6px var(--s3); }
