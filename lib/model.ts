@@ -1,9 +1,9 @@
-// Token Radar's model, radar-3: one snapshot of the protocol universe in, one ranked board out.
+// Token Radar's model, radar-4: one snapshot of the protocol universe in, one ranked board out.
 //
 // radar-2 priced a pre-token protocol at TVL x the median market-cap/TVL of its category. That
 // is the wrong shape: in this snapshot market cap grows sublinearly with TVL (a Huber fit of
 // log market cap on log TVL over the protocols with a positive market cap gives a slope near
-// 0.55, not 1), so a median multiple overprices the giants and underprices the small. radar-3
+// 0.55, not 1), so a median multiple overprices the giants and underprices the small. radar-4
 // therefore ranks by expected value, and states every number it can check:
 //
 //   value if it launches = exp(a + b x log TVL + shrunk category residual)
@@ -12,8 +12,13 @@
 //       comparable cannot drag its whole board with it. Held-out band: the 25th-75th
 //       percentile of 5-fold cross-validated log residuals, applied to every row.
 //   launch odds = Platt-calibrated logistic regression for "a token is on record",
-//       trained on every protocol in the snapshot (age, size, chains, 7d change, wrapped
-//       category, and the category's shrunk token rate). It is a readiness prior, not a
+//       trained on every protocol in the snapshot. radar-4 widens radar-3's eight linear
+//       terms: nonlinear size and age, the primary chain's shrunk token rate beside the
+//       category's, indicators for the fifteen largest categories, and age/size buckets,
+//       all under a stronger L2. On five independent foldings that moves held-out AUC from
+//       about 0.76 to about 0.78 and Brier from about 0.200 to about 0.190; the printed
+//       scores are still the single deterministic folding below, recomputed in the run.
+//       It is a readiness prior, not a
 //       promise: it says how often a protocol that looks like this already carries a token.
 //       A ranked row whose sibling already trades (same first name word, token on record)
 //       takes a stated 0.5x hygiene haircut, because that launch may already have happened
@@ -53,7 +58,7 @@ export interface Snapshot {
   watchlist: string[];
 }
 
-export const MODEL_VERSION = 'radar-3';
+export const MODEL_VERSION = 'radar-4';
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
@@ -62,7 +67,7 @@ export const LIVE_ROWS = 24;
 export const MODEL = {
   category_shrink: 20,
   odds_category_shrink: 40,
-  odds_l2: 0.3,
+  odds_l2: 1.0,
   sibling_haircut: 0.5,
   time_value_usd_per_hour: 15,
   capital_risk_pct: 2,
@@ -407,7 +412,7 @@ function predictValue(model: ValueModel, p: SnapshotProtocol): { value: number; 
 /**
  * The radar-2 baseline, kept only as the contest opponent: category median market-cap/TVL
  * (at least 5 live comparables, else market-wide), clamped, times growth, maturity and
- * chain multipliers. The dashboard prints its held-out score beside radar-3's.
+ * chain multipliers. The dashboard prints its held-out score beside radar-4's.
  */
 function predictBaseline(train: SnapshotProtocol[], snapshot: Snapshot, p: SnapshotProtocol): number {
   const ratios = train.map((q) => q.mcap_usd! / q.tvl_usd);
@@ -421,51 +426,103 @@ function predictBaseline(train: SnapshotProtocol[], snapshot: Snapshot, p: Snaps
   return p.tvl_usd * multiple * (1 + (growth / 100) * 0.5) * maturity * chains;
 }
 
-/** Category token rates shrunk toward the overall rate: the odds model's category prior. */
-function categoryTokenRates(rows: SnapshotProtocol[]): Map<string, number> {
+/** Token rates by a grouping key, shrunk toward the overall rate: a prior, not a label leak. */
+function shrunkTokenRates(rows: SnapshotProtocol[], keyOf: (p: SnapshotProtocol) => string): Map<string, number> {
   const base = rows.filter((p) => !isPreToken(p)).length / Math.max(rows.length, 1);
-  const byCategory = new Map<string, number[]>();
+  const byKey = new Map<string, number[]>();
   for (const p of rows) {
-    const key = p.category ?? 'Other';
-    const list = byCategory.get(key) ?? [];
+    const key = keyOf(p);
+    const list = byKey.get(key) ?? [];
     list.push(isPreToken(p) ? 0 : 1);
-    byCategory.set(key, list);
+    byKey.set(key, list);
   }
   const rates = new Map<string, number>();
-  for (const key of [...byCategory.keys()].sort()) {
-    const labels = byCategory.get(key)!;
+  for (const key of [...byKey.keys()].sort()) {
+    const labels = byKey.get(key)!;
     const ones = labels.reduce((sum, v) => sum + v, 0);
     rates.set(key, (ones + MODEL.odds_category_shrink * base) / (labels.length + MODEL.odds_category_shrink));
   }
   return rates;
 }
 
-/** Odds features: size, age (and age unknown), chains, clipped 7d change, wrapped category, category prior. */
-function oddsFeatures(p: SnapshotProtocol, snapshot: Snapshot, rates: Map<string, number>): number[] {
+/** The fifteen largest categories in the training rows, ties broken by name: indicator terms. */
+function topCategories(rows: SnapshotProtocol[]): string[] {
+  const counts = new Map<string, number>();
+  for (const p of rows) counts.set(p.category ?? 'Other', (counts.get(p.category ?? 'Other') ?? 0) + 1);
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, 15)
+    .map(([key]) => key);
+}
+
+/** Everything the odds features need from the training rows, fitted inside each fold. */
+interface OddsPriors {
+  categoryRates: Map<string, number>;
+  chainRates: Map<string, number>;
+  categories: string[];
+}
+
+function oddsPriors(rows: SnapshotProtocol[]): OddsPriors {
+  return {
+    categoryRates: shrunkTokenRates(rows, (p) => p.category ?? 'Other'),
+    chainRates: shrunkTokenRates(rows, (p) => p.chains[0] ?? 'none'),
+    categories: topCategories(rows),
+  };
+}
+
+const priorLogit = (rate: number | undefined): number => {
+  const clipped = Math.min(0.98, Math.max(0.02, rate ?? 0.55));
+  return Math.log(clipped / (1 - clipped));
+};
+
+/**
+ * Odds features, radar-4: radar-3's size, age, chains, 7d change, wrapped category and
+ * category prior, plus the curvature those linear terms missed (size squared, age squared,
+ * size x category prior), the primary chain's prior, a wider 7d term with its missingness,
+ * indicators for the fifteen largest categories, and coarse age/size buckets. Every prior
+ * and indicator list is fitted on training rows only, inside each cross-validation fold.
+ */
+function oddsFeatures(p: SnapshotProtocol, snapshot: Snapshot, priors: OddsPriors): number[] {
   const age = ageDays(snapshot.as_of, p.listed_at);
-  const rate = Math.min(0.98, Math.max(0.02, rates.get(p.category ?? 'Other') ?? 0.55));
+  const ageKnown = age ?? 365;
+  const logAge = Math.log1p(ageKnown) / 7;
+  const logTvl = Math.log(Math.max(p.tvl_usd, 1)) - 18;
+  const categoryPrior = priorLogit(priors.categoryRates.get(p.category ?? 'Other'));
   return [
     1,
-    Math.log(Math.max(p.tvl_usd, 1)) - 18,
-    Math.log1p(age ?? 365) / 7,
+    logTvl,
+    logAge,
     age === null ? 1 : 0,
     Math.min(p.chains.length, 10) / 5,
     Math.min(0.3, Math.max(-0.3, (p.change_7d ?? 0) / 100)),
     p.category !== null && WRAPPED_CATEGORIES.has(p.category) ? 1 : 0,
-    Math.log(rate / (1 - rate)),
+    categoryPrior,
+    (logTvl * logTvl) / 10,
+    Math.log1p(p.chains.length),
+    priorLogit(priors.chainRates.get(p.chains[0] ?? 'none')),
+    p.change_7d === null ? 1 : 0,
+    Math.min(1, Math.max(-1, (p.change_7d ?? 0) / 100)),
+    logAge * logAge,
+    (logTvl * categoryPrior) / 5,
+    ...priors.categories.map((category) => ((p.category ?? 'Other') === category ? 1 : 0)),
+    ageKnown < 180 ? 1 : 0,
+    ageKnown >= 180 && ageKnown < 730 ? 1 : 0,
+    ageKnown >= 1460 ? 1 : 0,
+    p.tvl_usd > 500_000_000 ? 1 : 0,
+    p.tvl_usd < 10_000_000 ? 1 : 0,
   ];
 }
 
 interface OddsModel {
   beta: number[];
-  rates: Map<string, number>;
+  priors: OddsPriors;
   plattIntercept: number;
   plattSlope: number;
 }
 
 /** Raw (pre-calibration) log-odds for one protocol. */
 function oddsLogit(model: OddsModel, snapshot: Snapshot, p: SnapshotProtocol): number {
-  return oddsFeatures(p, snapshot, model.rates).reduce((sum, f, j) => sum + f * model.beta[j]!, 0);
+  return oddsFeatures(p, snapshot, model.priors).reduce((sum, f, j) => sum + f * model.beta[j]!, 0);
 }
 
 /** Calibrated launch-odds prior for one protocol, before the sibling haircut. */
@@ -527,15 +584,15 @@ function fitAll(snapshot: Snapshot): Fitted {
   const outOfFold = new Array<number>(snapshot.protocols.length).fill(0);
   for (let fold = 0; fold < 5; fold++) {
     const trainRows = snapshot.protocols.filter((p) => foldOf(p.slug) !== fold);
-    const rates = categoryTokenRates(trainRows);
+    const priors = oddsPriors(trainRows);
     const beta = fitLogistic(
-      trainRows.map((p) => oddsFeatures(p, snapshot, rates)),
+      trainRows.map((p) => oddsFeatures(p, snapshot, priors)),
       trainRows.map((p) => (isPreToken(p) ? 0 : 1)),
       MODEL.odds_l2,
     );
     snapshot.protocols.forEach((p, i) => {
       if (foldOf(p.slug) !== fold) return;
-      const logit = oddsFeatures(p, snapshot, rates).reduce((sum, f, j) => sum + f * beta[j]!, 0);
+      const logit = oddsFeatures(p, snapshot, priors).reduce((sum, f, j) => sum + f * beta[j]!, 0);
       outOfFold[i] = sigmoid(logit);
     });
   }
@@ -560,10 +617,10 @@ function fitAll(snapshot: Snapshot): Fitted {
   }
 
   const value = fitValueModel(live);
-  const rates = categoryTokenRates(snapshot.protocols);
+  const priors = oddsPriors(snapshot.protocols);
   const odds: OddsModel = {
-    beta: fitLogistic(snapshot.protocols.map((p) => oddsFeatures(p, snapshot, rates)), labels, MODEL.odds_l2),
-    rates,
+    beta: fitLogistic(snapshot.protocols.map((p) => oddsFeatures(p, snapshot, priors)), labels, MODEL.odds_l2),
+    priors,
     plattIntercept: platt[0]!,
     plattSlope: platt[1]!,
   };
